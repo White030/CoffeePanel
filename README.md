@@ -1,5 +1,7 @@
 # CoffeePanel 1.16
 
+如果你也在电脑旁边手冲，还想记录，这个工具可能会很方便。
+
 用 Rainmeter 在 Windows 上连接 FELICITA 蓝牙秤。桌面显示重量、估算流速和计时，可以归零、控制计时、记录粉量，按日期复盘每段注水与停水。无需账户或服务器。
 
 ![Rainmeter · 模拟读数 / Synthetic readings](preview.png)
