@@ -1,4 +1,4 @@
-# CoffeePanel 1.16
+# CoffeePanel 1.17
 
 如果你也在电脑旁边手冲，还想记录，这个工具可能会很方便。
 
@@ -28,6 +28,12 @@ Local Rainmeter controls for a compatible FELICITA scale. Monitor weight, estima
 On Windows 11 with BLE, Rainmeter 4.5 including RunCommand and 64-bit Python 3.12, unpack into a writable permanent folder and run the PowerShell block above. Inter is optional. Copy the generated CoffeePanel subfolder to Rainmeter's Skins folder without replacing an existing skin. Keep the source and virtual environment in place. Refresh Rainmeter and load CoffeePanel.ini. The controls are in Chinese.
 
 Disconnect other clients. Use one scale at a time. Confirm a stable 12–20 g dose after zeroing or open the four-square menu. Confirming sends tare. Pause to review, reset for the next cup. CSV files stay in `records/`. Disconnect to stop scanning, unload the skin to stop the bridge.
+
+## 多屏定位 / Multiple displays
+
+直接拖动主面板到任意屏幕。Rainmeter 保存主面板左上角，管理器根据所在屏幕的工作区向左或向右展开。两侧都放不下时改为纵向排列。下方不足且上方空间更大时，附属卡片向上展开。皮肤自动关闭本配置的「保持在屏幕内」，请保留拖动和保存位置。只有标题栏完全离开可用工作区时，加载或显示器布局变化才会将它移回。极窄工作区可能无法显示全部内容。
+
+Drag the panel between displays. Rainmeter saves the top-left corner of the main panel. The manager opens on the roomier side or stacks vertically. Cards can move above the panel near the bottom edge. Keep dragging and position saving enabled. This skin turns off Keep on screen so the changing window bounds do not shift the panel. If the entire header becomes inaccessible, loading the skin or changing the display layout brings it back. Very small work areas may clip content.
 
 ## 限制 / Limits
 

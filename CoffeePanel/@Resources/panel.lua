@@ -69,52 +69,62 @@ local function position(key,pos)
   end
  end
 end
+-- The saved Rainmeter position is the header origin. Only the anchor
+-- (space reserved above/to the left of the header) changes on reflow.
 local span=307
-local base,edge=0,"down"
-local lastGeo,pendingX,restoreLeft,settled
-local function bounds()
- local x=tonumber(SKIN:GetVariable("CURRENTCONFIGX"))
- local y=tonumber(SKIN:GetVariable("CURRENTCONFIGY"))
- local left=tonumber(SKIN:GetVariable("WORKAREAX"))
- local width=tonumber(SKIN:GetVariable("WORKAREAWIDTH"))
- if not x or not y or not left or not width or width<600 then return end
- return x,y,left,width
+local base,rise,edge=0,0,"down"
+local mounted,attached,lastX,lastY,settled,legacy
+local function num(k) return tonumber(SKIN:GetVariable(k)) end
+local function originXY()
+ return (num("CURRENTCONFIGX") or 0)+base,(num("CURRENTCONFIGY") or 0)+rise
 end
-local function choose(x,left,width)
- local a,b=x-left,left+width-x-600
- if a>=span and a>=b then return "left" end
- if b>=span then return "right" end
+local function monitors()
+ local list={}
+ local i=1
+ while true do
+  local suffix="@"..i
+  local x=num("WORKAREAX"..suffix)
+  if not x then break end
+  local y=num("WORKAREAY"..suffix)
+  local w=num("WORKAREAWIDTH"..suffix)
+  local h=num("WORKAREAHEIGHT"..suffix)
+  if y and w and h and w>0 and h>0 then
+   list[#list+1]={x,y,x+w,y+h}
+  end
+  i=i+1
+ end
+ if #list==0 then
+  local x,y=num("WORKAREAX"),num("WORKAREAY")
+  list[1]={x,y,x+num("WORKAREAWIDTH"),y+num("WORKAREAHEIGHT")}
+ end
+ return list
+end
+local function clamp(v,a,b) return math.max(a,math.min(v,b)) end
+local function areaFor(x,y,list)
+ local best,score,dist
+ for _,a in ipairs(list) do
+  local dx=math.max(0,math.min(x+600,a[3])-math.max(x,a[1]))
+  local dy=math.max(0,math.min(y+48,a[4])-math.max(y,a[2]))
+  local d=(x+300-clamp(x+300,a[1],a[3]))^2+(y+24-clamp(y+24,a[2],a[4]))^2
+  if not best or dx*dy>score or (dx*dy==score and d<dist) then best,score,dist=a,dx*dy,d end
+ end
+ return best,score
+end
+local function choose(x,a)
+ local l,r=x-a[1],a[3]-x-600
+ if l>=span and l>=r then return "left" end
+ if r>=span then return "right" end
  return "down"
 end
-local function placeColumn()
- local x,y,left,width=bounds()
- if not x then return end
- local anchor=pendingX or x+base
- if restoreLeft then
-  if math.abs(x-restoreLeft)<2 then anchor=x+span end
-  restoreLeft=nil
- end
- anchor=math.max(left,math.min(anchor,left+width-600))
- local nextEdge=editing and choose(anchor,left,width) or "down"
- local offset=nextEdge=="left" and span or 0
- if offset~=base or nextEdge~=edge or anchor~=x+base then
-  pendingX=anchor
-  base,edge=offset,nextEdge
-  SKIN:Bang("!SetVariable","MainX",tostring(base))
-  SKIN:Bang("!SetVariable","EditorX",edge=="right" and "613" or "0")
-  SKIN:Bang("!UpdateMeter","*")
- end
-end
-local function finishMove(immediate)
- if not pendingX then return end
- local x,y=bounds()
- if not x then return end
- local target=pendingX-base
- if not immediate then pendingX=nil end
- if base~=0 then file("editor-left.txt",tostring(target))
- else os.remove(root.."editor-left.txt") end
- if x~=target then SKIN:Bang("!Move",tostring(target),tostring(y)) end
- lastGeo=nil
+local function offsets(dx,dy,side)
+ local changed=dx~=base or dy~=rise
+ if not changed and side==edge then return end
+ base,rise,edge=dx,dy,side
+ SKIN:Bang("!SetVariable","MainX",tostring(dx))
+ SKIN:Bang("!SetVariable","MainY",tostring(dy))
+ SKIN:Bang("!SetVariable","EditorX",side=="right" and "613" or "0")
+ if changed then SKIN:Bang("!SetAnchor",tostring(dx),tostring(dy)) end
+ SKIN:Bang("!UpdateMeter","*")
 end
 function Initialize()
  root=SKIN:ReplaceVariables("#@#")
@@ -131,7 +141,7 @@ function Initialize()
  small=promptPref:sub(1,1)=="A"
  right=promptPref:sub(2,2)=="R"
  local saved=io.open(root.."editor-left.txt","r")
- if saved then restoreLeft=tonumber(saved:read("*l"));saved:close();os.remove(root.."editor-left.txt") end
+ if saved then legacy=tonumber(saved:read("*l"));saved:close();os.remove(root.."editor-left.txt") end
  cache={};graph={};stamp=0;last=0;pending=0;expanded=nil
  os.remove(root.."request")
  file("pulse","1")
@@ -217,8 +227,6 @@ function Paint(key)
  SKIN:Bang("!Redraw")
 end
 local function editor(y)
- local below=y
- if edge~="down" then y=0 end
  if not editing then detail=nil end
  local h=50+40*#order+(detail and 78 or 0)
  local function at(k,dy) set(k,"Y",editing and y+dy or 0) end
@@ -264,7 +272,6 @@ local function editor(y)
  visible("Editor",editing)
  if editing and not live then SKIN:Bang("!HideMeter","Dose") end
  if editing then for _,k in ipairs(hide) do SKIN:Bang("!HideMeter",k) end end
- return editing and edge=="down" and y+h+13 or below
 end
 -- A consecutive pair shares one row. A full-width card starts a row.
 local function pack(items,y)
@@ -281,7 +288,7 @@ local function pack(items,y)
   y=y+height+13
   i=i+(pair and 2 or 1)
  end
- return slots
+ return slots,y
 end
 local shown={}
 -- Read the compact numeric index only after the one-shot builder finishes.
@@ -544,7 +551,6 @@ local function updatePour(w)
  end
 end
 local function arrange()
- local y=editor(live and 273 or 61)
  local items={}
  if token and not editing then
   items[1]={key="Prompt",pos=small and (right and "R" or "L") or "W",h=small and 144 or 172}
@@ -563,8 +569,27 @@ local function arrange()
    table.insert(items,{key=key,pos=o.pos,h=68})
   end
  end
- local slots=pack(items,y)
+ local x,y=originXY()
+ local a=areaFor(x,y,monitors())
+ local side=editing and choose(x,a) or "down"
+ local mainH=live and 260 or 48
+ local menuH=50+40*#order+(detail and 78 or 0)
+ if editing and side=="down" then table.insert(items,1,{key="Editor",pos="W",h=menuH}) end
+ local slots,depth=pack(items,0)
+ local above,below=y-a[2],a[4]-y-mainH
+ local up=depth>below and above>below
+ local top=up and -depth or mainH+13
+ local menuY=0
+ if slots.Editor then menuY=top+slots.Editor.y
+ elseif editing then menuY=math.min(0,math.max(-above,a[4]-y-menuH)) end
+ local dy=math.max(0,-menuY,up and depth or 0)
+ offsets(side=="left" and span or 0,dy,side)
+ attached=editing or #items>0
+ lastX,lastY,settled=x,y,true
+ editor(menuY+dy)
+ for _,s in pairs(slots) do s.y=s.y+dy+top end
  for _,key in ipairs(order) do tile(key,slots[key]) end
+ return slots.Prompt and slots.Prompt.y or 0
 end
 local previousMode,held
 local function readouts(w)
@@ -587,7 +612,7 @@ local function readouts(w)
 end
 -- Only one group is interactive. Park hidden meters at y=0 for DynamicWindowSize.
 local function layout()
- placeColumn()
+ local py=arrange()
  local asking=token and not editing
  DragEnd()
  pressed=nil
@@ -599,7 +624,8 @@ local function layout()
   if visible then SKIN:Bang("!ShowMeterGroup",group) end
   SKIN:Bang("!UpdateMeterGroup",group)
  end
- SKIN:Bang("!SetVariable","RulerTop",asking and not small and "347" or "0")
+ SKIN:Bang("!SetVariable","RulerTop",asking and not small and tostring(py+74) or "0")
+ for _,k in ipairs({"DoseBack","DoseScale","Major","IndexMark","DoseSizeIcon","MiniBack","MiniSideIcon","MiniSizeIcon"}) do set(k,"Y",py) end
  place("Prompt","Dose",asking and not small,{Title=22,Hint=22,Size=22,Minus=58,Value=58,Plus=58,Ignore=142,Bean=142,Accept=142})
  if (token or confirmed) and small then
   SKIN:Bang("!SetVariable","MiniX",right and "306" or "0")
@@ -611,7 +637,6 @@ local function layout()
   SKIN:Bang("!SetOption","MiniSide","ToolTipText",var(right and "alignLeft" or "alignRight"))
  end
  place("Small","Mini",asking and small,{Side=20,Title=20,Size=20,Minus=62,Value=62,Plus=62,Ignore=114,Bean=114,Accept=114})
- arrange()
 end
 function Review(cmd)
  local c=cups[ci]
@@ -679,7 +704,6 @@ function Edit(cmd)
  else return end
  layout()
  SKIN:Bang("!Redraw")
- finishMove(true)
 end
 function Answer(k)
  DragEnd()
@@ -717,24 +741,48 @@ local function prompt(line)
  end
  layout()
 end
+-- Rebase only at startup or on a display topology change. Partial
+-- visibility is intentional; never constrain an accessible header.
+local function recover()
+ local x,y=originXY()
+ local a,overlap=areaFor(x,y,monitors())
+ if overlap==0 then
+  x=clamp(x,a[1],a[3]-600)
+  y=clamp(y,a[2],a[4]-(live and 260 or 48))
+  SKIN:Bang("!Move",tostring(x-base),tostring(y-rise))
+ end
+end
+-- Reuse the existing heartbeat for display changes, including hot unplug.
+local screens
+local function geometry()
+ local parts={}
+ for i,a in ipairs(monitors()) do parts[i]=table.concat(a,",") end
+ return table.concat(parts,";")
+end
+function Mount()
+ screens=geometry()
+ mounted=true
+ if legacy then
+  local x,y=originXY()
+  if x==legacy then SKIN:Bang("!Move",tostring(x+span),tostring(y)) end
+  legacy=nil
+ end
+ recover()
+end
 function Update()
- if pendingX then finishMove()
- elseif editing then
-  local x,y,left,width=bounds()
-  if x then
-   local geo=x..":"..left..":"..width
-   if lastGeo~=geo then
-    lastGeo=geo
-    settled=false
-   elseif not settled then
-    settled=true
-    if choose(x+base,left,width)~=edge then layout()
-    elseif base~=0 then file("editor-left.txt",tostring(x)) end
-   end
-  end
+ if not mounted then return 0 end
+ if attached then
+  local x,y=originXY()
+  if x~=lastX or y~=lastY then
+   lastX,lastY,settled=x,y,false
+  elseif not settled then layout() end
  end
  local now=os.time()
- if now-stamp>=4 then file("pulse","1");stamp=now end
+ if now-stamp>=4 then
+  file("pulse","1");stamp=now
+  local current=geometry()
+  if current~=screens then screens=current;recover();layout() end
+ end
  local f=io.open(root.."status.dat","r")
  local line=""
  if f then line=f:read("*l") or "";f:close() end
@@ -762,10 +810,8 @@ function Update()
  readouts(tonumber(w))
  if opts.Pour.show~="off" or pour then updatePour(tonumber(w)) end
  if expanded~=live then
+  SKIN:Bang("!SetVariable","BodyOn",live and "1" or "0")
   expanded=live;graph={};last=0
-  for k,y in pairs({WeightLabel=68,TimeLabel=68,FlowLabel=68,Weight=102,Time=102,Flow=102,Past=194,Peak=194,TareBg=212,StartBg=212,PauseBg=212,ResetBg=212,Tare=230,Start=230,Pause=230,Reset=230}) do
-   SKIN:Bang("!SetOption",k,"Y",tostring(live and y or 0))
-  end
   SKIN:Bang(live and "!ShowMeterGroup" or "!HideMeterGroup","Details")
   SKIN:Bang("!SetOption","Dot","Shape","Ellipse 19,24,4 | Fill Color "..(live and "62D98BFF" or "FFFFFF77").." | StrokeWidth 0")
   SKIN:Bang("!UpdateMeter","Dot")

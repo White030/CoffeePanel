@@ -10,10 +10,11 @@ DynamicWindowSize=1
 MouseLeaveAction=[!CommandMeasure Bridge "DragEnd()"]
 BackgroundMode=2
 SolidColor=0,0,0,0
-OnRefreshAction=["{py}" "{tool / 'bridge.py'}" "#@#."]
+DefaultKeepOnScreen=0
+OnRefreshAction=[!KeepOnScreen 0][!SetAnchor 0 0][!CommandMeasure Bridge "Mount()"]["{py}" "{tool / 'bridge.py'}" "#@#."]
 [Metadata]
 Name=CoffeePanel
-Version=1.16
+Version=1.17
 Information=Felicita | Coffee Lab
 
 [Variables]
@@ -52,6 +53,8 @@ moveDown=下移
 moveUp=上移
 emptyValue=—
 MainX=0
+MainY=0
+BodyOn=0
 EditorX=0
 MiniX=0
 RulerTop=0
@@ -167,7 +170,7 @@ shape('Foot','Rectangle 0,256,600,4 | Fill Color 00000001 | StrokeWidth 0')
 shape('Compact','Rectangle 0,47,600,1 | Fill Color 00000001 | StrokeWidth 0',False)
 # Powder confirmation, same width as the scale, with a 13 px desktop gap.
 gap=13
-top=260+gap
+top=0
 def prompt_shape(key,items,group='Prompt'):
     global header
     shape(key,items[0],False)
@@ -398,6 +401,12 @@ def offset_blocks(text):
         x=re.search(r'(?m)^X=(\d+)$',block)
         value=x[1] if x else '0'
         block=re.sub(r'(?m)^X=\d+\n','',block)
+        if key=='MainX':
+            y=re.search(r'(?m)^Y=(\d+)$',block)
+            local_y=y[1] if y else '0'
+            block=re.sub(r'(?m)^Y=\d+\n','',block)
+            factor='*#BodyOn#' if 'Body' in block else ''
+            block=block.rstrip()+f'\nY=((#MainY#+{local_y}){factor})\n'
         chunks[i]=block.rstrip()+f'\nX=(#{key}#+{value})\nDynamicVariables=1\n\n'
     return ''.join(chunks)
 header=offset_blocks(header)
